@@ -8,3 +8,5 @@ pub use wgpu;
 pub use wgpu_atlas::*;
 pub use wgpu_context::*;
 pub use wgpu_renderer::{GpuContext, WgpuRenderer, WgpuSurfaceConfig};
+#[cfg(any(test, feature = "test-support"))]
+pub use wgpu_renderer::WgpuHeadlessRenderer;

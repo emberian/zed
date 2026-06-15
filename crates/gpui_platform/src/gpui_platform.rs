@@ -69,7 +69,14 @@ pub fn current_headless_renderer() -> Option<Box<dyn gpui::PlatformHeadlessRende
         ))
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    {
+        // Software/offscreen wgpu (lavapipe via ZED_OFFSCREEN_PREFER_CPU=1) —
+        // the Linux counterpart of the Metal headless renderer above.
+        gpui_linux::current_headless_renderer()
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "freebsd")))]
     {
         None
     }

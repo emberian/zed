@@ -14,6 +14,11 @@ path = "src/gpui_wgpu.rs"
 [features]
 default = []
 font-kit = ["dep:font-kit"]
+# Enables the headless offscreen renderer (WgpuHeadlessRenderer) + its gpui
+# PlatformHeadlessRenderer impl, used to capture a real element tree with no
+# window/GPU (lavapipe). Pulls gpui/test-support, which carries the headless
+# Window + capture API (Window::render_to_image).
+test-support = ["gpui/test-support", "dep:image"]
 
 [dependencies]
 gpui.workspace = true
@@ -32,6 +37,8 @@ swash = "0.2.6"
 unicode-segmentation.workspace = true
 gpui_util.workspace = true
 wgpu.workspace = true
+# The headless capture path returns image::RgbaImage (only under test-support).
+image = { workspace = true, optional = true }
 
 # Optional: only needed on platforms with multiple font sources (e.g. Linux)
 # WARNING: If you change this, you must also publish a new version of zed-font-kit to crates.io
