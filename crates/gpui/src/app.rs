@@ -203,6 +203,25 @@ impl Application {
     {
         let this = self.0.clone();
         let platform = self.0.borrow().platform.clone();
+
+        // On the web, `Platform::run` is fire-and-forget: WebGPU init and
+        // `on_finish_launching` run inside a `spawn_local` future, and `run`
+        // returns to JS immediately while the *browser* owns the event loop
+        // (rAF / ResizeObserver / input callbacks drive the app thereafter).
+        //
+        // If `self` (the sole owning `Rc<AppCell>` the caller holds) drops when
+        // `run` returns — and the spawned future's `this` clone drops when
+        // `on_finish_launching` completes — the `AppCell` is destroyed, taking
+        // `cx.windows` → the `WebWindow` → its `_raf_closure` /
+        // `_resize_observer_closure` with it. The browser's already-scheduled
+        // rAF and registered ResizeObserver then fire on freed closures and
+        // wasm-bindgen throws "closure invoked recursively or after being
+        // dropped" before the first frame ever paints. Leak the owning `Rc` so
+        // the app lives for the page's lifetime, mirroring the native platforms
+        // where `run` blocks forever in the OS event loop.
+        #[cfg(target_family = "wasm")]
+        std::mem::forget(self);
+
         platform.run(Box::new(move || {
             let cx = &mut *this.borrow_mut();
             on_finish_launching(cx);
