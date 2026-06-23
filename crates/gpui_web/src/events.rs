@@ -125,8 +125,14 @@ impl WebWindowInner {
     }
 
     fn dispatch_input(&self, input: PlatformInput) -> Option<DispatchEventResult> {
-        let mut borrowed = self.callbacks.borrow_mut();
-        borrowed.input.as_mut().map(|callback| callback(input))
+        // Don't hold the `callbacks` borrow across the gpui input callback: dispatch
+        // re-enters `PlatformWindow` methods synchronously (effect flush), which would
+        // panic with `RefCell already borrowed`. Take/restore instead.
+        self.with_callback(
+            |cbs| cbs.input.take(),
+            |cbs, cb| cbs.input = Some(cb),
+            |callback| callback(input),
+        )
     }
 
     fn register_pointer_down(self: &Rc<Self>) -> Closure<dyn FnMut(JsValue)> {
@@ -467,10 +473,11 @@ impl WebWindowInner {
                 let mut state = this.state.borrow_mut();
                 state.is_active = true;
             }
-            let mut callbacks = this.callbacks.borrow_mut();
-            if let Some(ref mut callback) = callbacks.active_status_change {
-                callback(true);
-            }
+            this.with_callback(
+                |cbs| cbs.active_status_change.take(),
+                |cbs, cb| cbs.active_status_change = Some(cb),
+                |callback| callback(true),
+            );
         })
     }
 
@@ -481,10 +488,11 @@ impl WebWindowInner {
                 let mut state = this.state.borrow_mut();
                 state.is_active = false;
             }
-            let mut callbacks = this.callbacks.borrow_mut();
-            if let Some(ref mut callback) = callbacks.active_status_change {
-                callback(false);
-            }
+            this.with_callback(
+                |cbs| cbs.active_status_change.take(),
+                |cbs, cb| cbs.active_status_change = Some(cb),
+                |callback| callback(false),
+            );
         })
     }
 
@@ -495,10 +503,11 @@ impl WebWindowInner {
                 let mut state = this.state.borrow_mut();
                 state.is_hovered = true;
             }
-            let mut callbacks = this.callbacks.borrow_mut();
-            if let Some(ref mut callback) = callbacks.hover_status_change {
-                callback(true);
-            }
+            this.with_callback(
+                |cbs| cbs.hover_status_change.take(),
+                |cbs, cb| cbs.hover_status_change = Some(cb),
+                |callback| callback(true),
+            );
         })
     }
 
@@ -509,10 +518,11 @@ impl WebWindowInner {
                 let mut state = this.state.borrow_mut();
                 state.is_hovered = false;
             }
-            let mut callbacks = this.callbacks.borrow_mut();
-            if let Some(ref mut callback) = callbacks.hover_status_change {
-                callback(false);
-            }
+            this.with_callback(
+                |cbs| cbs.hover_status_change.take(),
+                |cbs, cb| cbs.hover_status_change = Some(cb),
+                |callback| callback(false),
+            );
         })
     }
 }

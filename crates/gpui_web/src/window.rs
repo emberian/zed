@@ -262,10 +262,11 @@ impl WebWindow {
                 s.scale_factor = dpr_f32;
                 // Still fire the callback so GPUI knows the window is gone.
                 drop(s);
-                let mut cbs = inner.callbacks.borrow_mut();
-                if let Some(ref mut callback) = cbs.resize {
-                    callback(Size::default(), dpr_f32);
-                }
+                inner.with_callback(
+                    |cbs| cbs.resize.take(),
+                    |cbs, cb| cbs.resize = Some(cb),
+                    |callback| callback(Size::default(), dpr_f32),
+                );
                 return;
             }
 
@@ -291,10 +292,11 @@ impl WebWindow {
                 height: px(logical_height),
             };
 
-            let mut cbs = inner.callbacks.borrow_mut();
-            if let Some(ref mut callback) = cbs.resize {
-                callback(new_size, dpr_f32);
-            }
+            inner.with_callback(
+                |cbs| cbs.resize.take(),
+                |cbs, cb| cbs.resize = Some(cb),
+                |callback| callback(new_size, dpr_f32),
+            );
         })
     }
 }
@@ -306,15 +308,16 @@ impl WebWindowInner {
 
         let this = Rc::clone(self);
         let closure = Closure::new(move || {
-            {
-                let mut callbacks = this.callbacks.borrow_mut();
-                if let Some(ref mut callback) = callbacks.request_frame {
+            this.with_callback(
+                |cbs| cbs.request_frame.take(),
+                |cbs, cb| cbs.request_frame = Some(cb),
+                |callback| {
                     callback(RequestFrameOptions {
                         require_presentation: true,
                         force_render: false,
-                    });
-                }
-            }
+                    })
+                },
+            );
 
             // Re-schedule for the next frame
             if let Some(ref func) = *raf_handle_inner.borrow() {
@@ -395,10 +398,11 @@ impl WebWindowInner {
                 let mut state = this.state.borrow_mut();
                 state.is_active = is_visible;
             }
-            let mut callbacks = this.callbacks.borrow_mut();
-            if let Some(ref mut callback) = callbacks.active_status_change {
-                callback(is_visible);
-            }
+            this.with_callback(
+                |cbs| cbs.active_status_change.take(),
+                |cbs, cb| cbs.active_status_change = Some(cb),
+                |callback| callback(is_visible),
+            );
         });
 
         document
@@ -418,6 +422,30 @@ impl WebWindowInner {
         Some(result)
     }
 
+    /// Invoke a window callback without holding a borrow of `callbacks` across the call.
+    ///
+    /// The gpui-side callbacks (request_frame, resize, input, ...) re-enter `PlatformWindow`
+    /// methods synchronously (e.g. the frame handler flushes `App` effects that touch the
+    /// window, and `bounds_changed` re-reads window state). If the `callbacks` borrow guard
+    /// were held across the call, that reentrancy panics with `RefCell already borrowed`.
+    ///
+    /// So we *take* the requested callback out of the `RefCell` (leaving `None`), drop the
+    /// borrow guard, invoke it, then restore it — mirroring `with_input_handler`. The
+    /// callback still runs every time (no silent frame drop). A reentrant invocation of the
+    /// same callback would see `None` and be skipped, which is correct: gpui never asks to
+    /// paint a frame from inside painting a frame.
+    pub(crate) fn with_callback<C, R>(
+        &self,
+        take: impl FnOnce(&mut WebWindowCallbacks) -> Option<C>,
+        put: impl FnOnce(&mut WebWindowCallbacks, C),
+        invoke: impl FnOnce(&mut C) -> R,
+    ) -> Option<R> {
+        let mut callback = take(&mut self.callbacks.borrow_mut())?;
+        let result = invoke(&mut callback);
+        put(&mut self.callbacks.borrow_mut(), callback);
+        Some(result)
+    }
+
     pub(crate) fn register_appearance_change(
         self: &Rc<Self>,
     ) -> Option<Closure<dyn FnMut(JsValue)>> {
@@ -428,10 +456,11 @@ impl WebWindowInner {
 
         let this = Rc::clone(self);
         let closure = Closure::<dyn FnMut(JsValue)>::new(move |_event: JsValue| {
-            let mut callbacks = this.callbacks.borrow_mut();
-            if let Some(ref mut callback) = callbacks.appearance_changed {
-                callback();
-            }
+            this.with_callback(
+                |cbs| cbs.appearance_changed.take(),
+                |cbs, cb| cbs.appearance_changed = Some(cb),
+                |callback| callback(),
+            );
         });
 
         mql.add_event_listener_with_callback("change", closure.as_ref().unchecked_ref())
