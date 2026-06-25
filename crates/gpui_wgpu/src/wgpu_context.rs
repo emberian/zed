@@ -22,6 +22,31 @@ pub struct CompositorGpuHint {
     pub device_id: u32,
 }
 
+/// Resolve the wgpu backend set, allowing `GPUI_WGPU_BACKENDS` to override the
+/// default (comma-separated tokens: `gl`, `vulkan`/`vk`, `metal`, `dx12`/`d3d12`,
+/// `all`). Unrecognized → the provided default. Used so a platform whose Vulkan
+/// path is flaky (the android emulator) can pin a stable backend without a code
+/// change.
+#[cfg(not(target_family = "wasm"))]
+fn backends_from_env(default: wgpu::Backends) -> wgpu::Backends {
+    let Ok(val) = std::env::var("GPUI_WGPU_BACKENDS") else {
+        return default;
+    };
+    let mut backends = wgpu::Backends::empty();
+    for token in val.split(',') {
+        match token.trim().to_ascii_lowercase().as_str() {
+            "gl" | "gles" | "opengl" => backends |= wgpu::Backends::GL,
+            "vulkan" | "vk" => backends |= wgpu::Backends::VULKAN,
+            "metal" | "mtl" => backends |= wgpu::Backends::METAL,
+            "dx12" | "d3d12" => backends |= wgpu::Backends::DX12,
+            "all" => backends |= wgpu::Backends::all(),
+            "" => {}
+            other => log::warn!("GPUI_WGPU_BACKENDS: ignoring unknown backend '{other}'"),
+        }
+    }
+    if backends.is_empty() { default } else { backends }
+}
+
 impl WgpuContext {
     #[cfg(not(target_family = "wasm"))]
     pub fn new(
@@ -183,7 +208,11 @@ impl WgpuContext {
     #[cfg(not(target_family = "wasm"))]
     pub fn instance(display: Box<dyn wgpu::wgt::WgpuHasDisplayHandle>) -> wgpu::Instance {
         wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::VULKAN | wgpu::Backends::GL,
+            // Default to Vulkan | GL. `GPUI_WGPU_BACKENDS` overrides the set
+            // (comma-separated: `gl`, `vulkan`, `metal`, `dx12`) — useful where
+            // a platform's Vulkan path is unreliable (e.g. the android emulator's
+            // Vulkan passthrough loses the device; forcing `gl` is stable).
+            backends: backends_from_env(wgpu::Backends::VULKAN | wgpu::Backends::GL),
             flags: wgpu::InstanceFlags::default(),
             backend_options: wgpu::BackendOptions::default(),
             memory_budget_thresholds: wgpu::MemoryBudgetThresholds::default(),

@@ -1,0 +1,41 @@
+[package]
+name = "gpui_android"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+license = "Apache-2.0"
+
+[lints]
+workspace = true
+
+[lib]
+path = "src/gpui_android.rs"
+# An android app is loaded by the runtime as a shared object (the NativeActivity /
+# GameActivity `android_main` entrypoint lives in the consuming crate; this crate
+# supplies the platform layer).
+
+[features]
+default = []
+# Mirrors gpui_web: the android text system bundles its own fonts (no system
+# font enumeration), so font-kit is never required here.
+
+[target.'cfg(target_os = "android")'.dependencies]
+gpui.workspace = true
+gpui_wgpu.workspace = true
+anyhow.workspace = true
+futures.workspace = true
+log.workspace = true
+parking_lot.workspace = true
+smallvec.workspace = true
+uuid.workspace = true
+raw-window-handle = "0.6"
+# The android lifecycle / event loop / input / IME surface. `native-activity`
+# is the default backend (no Java GameActivity gradle dependency needed); the
+# consuming crate selects the backend via its own `android_main` glue.
+android-activity = { version = "0.6", features = ["native-activity"] }
+# ANativeWindow + display metrics + input keycodes. `ndk` re-exports the raw
+# `raw-window-handle` impl for `NativeWindow`, the bridge to gpui_wgpu.
+ndk = "0.9"
+ndk-sys = "0.6"
+jni = "0.21"
+libc = "0.2"
